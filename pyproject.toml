@@ -12,7 +12,7 @@ dependencies = [
     "python-frontmatter",
     "PyYAML",
     "python-slugify",
-    "pillow==9.5.0",
+    "pillow==10.3.0",
 ]
 
 requires-python = ">=3.11"
