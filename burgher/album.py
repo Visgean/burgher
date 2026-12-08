@@ -6,6 +6,7 @@ from pathlib import Path
 import markdown2
 
 from .album_meta import apply_order, load_album_meta, load_alt_texts
+from .collection import collect, load_info
 from .defaults import DEFAULT_DATE, THUMB_SIZES
 from .picture import Picture
 from .template_nodes import TemplateNode
@@ -48,6 +49,38 @@ class Album(TemplateNode):
         self.alt_texts = load_alt_texts(Path(path))
         self.is_secret = (Path(path) / ".secret").exists() or self.meta.secret
 
+        # Collection album (see collection.py): set by load_info() from info.md front matter.
+        self.collect_spec = None
+        self._collected = None
+        self._cover = None
+
+    def load_info(self, info_file: Path):
+        """Read info.md: markdown description, plus an optional `collect` front matter."""
+        self.description, self.collect_spec = load_info(info_file)
+
+    @property
+    def is_collection(self):
+        return self.collect_spec is not None
+
+    def get_gallery(self):
+        node = self
+        while isinstance(node, Album):
+            node = node.parent
+        return node
+
+    def _resolve_collection(self):
+        if self._collected is None:
+            self._collected = collect(self.collect_spec, self.get_gallery())
+        return self._collected
+
+    def get_collected(self):
+        """Pictures a collection album shows (references into other albums)."""
+        return self._resolve_collection()[0] if self.is_collection else []
+
+    def get_collected_total(self):
+        """How many photos match the collection's model/lens, picked or not."""
+        return self._resolve_collection()[1] if self.is_collection else 0
+
     def get_output_folder(self):
         return super().get_output_folder() / self.get_output_name()
 
@@ -85,7 +118,7 @@ class Album(TemplateNode):
         if self.description:
             return summarize(self.description)
 
-        pictures = self.get_all_pictures()
+        pictures = self.get_collected() if self.is_collection else self.get_all_pictures()
         dates = [p.get_date() for p in pictures if p.get_date() and p.get_date().year > 2000]
         when = ""
         if dates:
@@ -124,6 +157,9 @@ class Album(TemplateNode):
         good_ratio = 16 / 9
         candidates = []
 
+        if self.is_collection_tree():
+            return self._collection_cover()
+
         if not self.pictures and self.sub_albums:
             candidates.extend([a.best_photo() for a in self.sub_albums.values()])
         if not self.pictures and self.embedded:
@@ -153,12 +189,67 @@ class Album(TemplateNode):
 
         return by_ratio[0]
 
+    # ------------------------------------------------------------------
+    # Covers of collection albums (gear pages) and of folders holding only those:
+    # the newest photo that is wide enough for a tile, never reused by another
+    # album of the same tree, so sibling tiles do not all show one picture.
+    # ------------------------------------------------------------------
+
+    COVER_MIN_RATIO = 1.4  # landscape (3:2 is 1.5, 4:3 is 1.33)
+    COVER_MAX_RATIO = 2.0  # no panoramas, the tile would crop them badly
+
+    def is_collection_tree(self):
+        """A collection, or a folder whose sub albums are all collection trees."""
+        if self.is_collection:
+            return not self.pictures
+        return (not self.pictures and not self.embedded and bool(self.sub_albums)
+                and all(a.is_collection_tree() for a in self.sub_albums.values()))
+
+    def _collection_pool(self):
+        if self.is_collection:
+            return list(self.get_collected())
+        pool = []
+        for a in self.get_sub_albums_sorted():
+            pool.extend(a._collection_pool())
+        return pool
+
+    def _pick_cover(self, used):
+        pool = sorted(self._collection_pool(), key=lambda p: p.get_date() or DEFAULT_DATE, reverse=True)
+        if not pool:
+            source = self.collect_spec.source if self.is_collection else self.path
+            raise AlbumError(f"{source}: collects no photos")
+        fresh = [p for p in pool if p not in used] or pool
+        wide = [p for p in fresh if self.COVER_MIN_RATIO <= p.ratio <= self.COVER_MAX_RATIO]
+        return (wide or fresh)[0]
+
+    def _collection_cover(self):
+        if getattr(self, "_cover", None) is None:
+            top = self
+            while isinstance(top.parent, Album) and top.parent.is_collection_tree():
+                top = top.parent
+            used = set()
+            level = [top]
+            while level:
+                next_level = []
+                for album in level:
+                    album._cover = album._pick_cover(used)
+                    used.add(album._cover)
+                    if not album.is_collection:
+                        next_level.extend(album.get_sub_albums_sorted())
+                level = next_level
+        return self._cover
+
     def skip_generation_paths(self):
+        if self.is_collection:
+            # Depends on every photo in the gallery, not just its own folder.
+            return [Path(self.path), Path(self.get_gallery().photo_dir)]
         return [Path(self.path)]
 
     def get_latest_date(self):
         dates = [DEFAULT_DATE]
         dates.extend(filter(None, map(Picture.get_date, self.pictures.values())))
+        # Collections: their newest photo, so gear pages sort newest first.
+        dates.extend(filter(None, map(Picture.get_date, self.get_collected())))
         dates.extend(filter(None, map(Album.get_latest_date, self.sub_albums.values())))
         dates.extend(filter(None, map(Album.get_latest_date, self.embedded.values())))
 
@@ -178,6 +269,8 @@ class Album(TemplateNode):
         return max(dates)
 
     def get_pictures_sorted(self):
+        if self.is_collection and not self.pictures:
+            return self.get_collected()
         if not self.pictures:
             return []
 
@@ -224,7 +317,7 @@ class Album(TemplateNode):
             album = Album(name=gal.name, path=gal.path, parent=self, app=self.app)
             info_file = Path(gal) / "info.md"
             if info_file.exists():
-                album.description = markdown2.markdown_path(info_file)
+                album.load_info(info_file)
 
             if album.is_embedded:
                 self.embedded[gal.name] = album

@@ -67,6 +67,25 @@ photos:
   `picture.description` (or `None`), `picture.get_caption()` (description and EXIF summary,
   `"description | exif"`), `album.get_pictures_sorted()` / `get_sub_albums_sorted()` /
   `get_embedded_sorted()` already apply the explicit orders.
+- Collection albums (`collection.py`): an album whose `info.md` starts with a `collect` front
+  matter shows photos picked from the rest of the gallery by EXIF instead of its own, e.g.
+  gear pages (`gear/Fujifilm lenses/Fujifilm XF 23mm F1.4/info.md`). The markdown body is the description as usual.
+
+```yaml
+---
+collect:
+  model: X-T20             # str or list, any of them; case-insensitive substring of EXIF model
+  lens: [XF16mmF2.8]       # same for the lens; with both keys a photo must match both
+  photos:                  # optional: show exactly these (paths relative to the photo dir)
+    - Japan/Osaka/X-T5-2024-11-17 17.47.13.jpg
+---
+```
+
+  Without `photos` every match is shown, newest first. Photos in secret albums are never
+  collected, re-exports (same EXIF time + camera) count once. The pictures are only referenced
+  (`album.get_collected()`, `get_collected_total()`, `album.is_collection`); they stay children
+  of their own album, so thumbnails, sitemap and feed are unaffected. A collection page is
+  rebuilt whenever anything under the photo dir changes. Bad input raises `AlbumMetaError`.
 - Prev/next navigation: `Album.get_next_album()` / `get_previous_album()` walk the tree
   depth-first in display order (album, its sub-albums newest first, next sibling, parent's
   next sibling); top-level order comes from `Gallery.get_albums_sorted()`. Embedded and

@@ -86,7 +86,7 @@ class Gallery(MarkdownNode):
             album = Album(name=gal.name, path=gal.path, parent=self, app=self.app)
             info_file = Path(gal) / "info.md"
             if info_file.exists():
-                album.description = markdown2.markdown_path(info_file)
+                album.load_info(info_file)
 
             self.children[gal.name] = album
         super().grow()
