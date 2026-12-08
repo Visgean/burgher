@@ -35,13 +35,14 @@ class Gallery(MarkdownNode):
     def get_albums_sorted(self):
         """
         Public top-level albums, newest first. Used for prev/next navigation.
+        Collection trees (gear pages) are left out: they are linked from text pages.
         """
         return [
             a
             for a in sorted(
                 self.children.values(), key=Album.get_latest_date, reverse=True
             )
-            if not a.is_secret and not a.is_embedded
+            if not a.is_secret and not a.is_embedded and not a.is_collection_tree()
         ]
 
     def get_extra_context(self) -> dict:
@@ -66,6 +67,10 @@ class Gallery(MarkdownNode):
         albums_top_level = []
         for album in albums_sorted:
             if album.is_secret or album in latest_sub_albums or album.is_embedded:
+                continue
+            # Gear pages (collection trees) hold no photos of their own and would only
+            # repeat other albums' pictures in the grid; they are linked from text pages.
+            if album.is_collection_tree():
                 continue
 
             albums_top_level.append(album)

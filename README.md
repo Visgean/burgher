@@ -86,6 +86,8 @@ collect:
   (`album.get_collected()`, `get_collected_total()`, `album.is_collection`); they stay children
   of their own album, so thumbnails, sitemap and feed are unaffected. A collection page is
   rebuilt whenever anything under the photo dir changes. Bad input raises `AlbumMetaError`.
+  A top-level folder holding only collections is left out of the index grid and prev/next
+  (`Gallery.get_albums_sorted()`); link to it from a page instead. It stays in the sitemap.
 - Prev/next navigation: `Album.get_next_album()` / `get_previous_album()` walk the tree
   depth-first in display order (album, its sub-albums newest first, next sibling, parent's
   next sibling); top-level order comes from `Gallery.get_albums_sorted()`. Embedded and
